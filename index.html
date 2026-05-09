@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sequencer Pro</title>
+    <style>
+        :root {
+            --bg-color: #1a1a1a;
+            --text-color: white;
+            --step-off: #444;
+            --border-color: #333;
+            --accent: #ffdd57;
+            --g1: #00d1b2;
+            --g2: #4da3ff;
+            --g3: #ffb347;
+            --g4: #ff66c4;
+        }
+
+        .light-mode {
+            --bg-color: #f2f2f2;
+            --text-color: #222;
+            --step-off: #d0d0d0;
+            --border-color: #bbbbbb;
+            --accent: #ffb300;
+            --g1: #009688;
+            --g2: #1976d2;
+            --g3: #ef6c00;
+            --g4: #c2185b;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow-x: hidden;
+        }
+
+        .top-right {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 10;
+        }
+
+        .mode-btn {
+            padding: 5px 10px;
+            font-size: 12px;
+            background-color: var(--accent);
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            color: #1a1a1a;
+        }
+
+        h1 {
+            margin: 15px 0;
+            font-size: 22px;
+            letter-spacing: 1px;
+            text-align: center;
+        }
+
+        .sequencer {
+            display: grid;
+            grid-template-columns: repeat(4, auto);
+            gap: 12px;
+            padding: 20px;
+            background: var(--border-color);
+            border-radius: 12px;
+            transform: scale(1); 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+
+        .beat-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .group-number {
+            font-size: 16px;
+            font-weight: bold;
+        }
+
+        select {
+            padding: 6px;
+            font-size: 12px;
+            width: 100px;
+            border-radius: 4px;
+        }
+
+        .steps-row {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 5px;
+        }
+
+        .step {
+            width: 35px;
+            height: 55px;
+            background-color: var(--step-off);
+            border-radius: 4px;
+            transition: background-color 0.1s, transform 0.05s;
+        }
+
+        .g1 .step.active { background-color: var(--g1); }
+        .g2 .step.active { background-color: var(--g2); }
+        .g3 .step.active { background-color: var(--g3); }
+        .g4 .step.active { background-color: var(--g4); }
+
+        .step.playing { 
+            border: 2px solid white; 
+            transform: scale(1.05);
+        }
+
+        .label {
+            font-size: 12px;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+
+        .controls-bottom {
+            margin-top: 25px;
+            display: flex;
+            gap: 12px;
+        }
+
+        .btn-play {
+            padding: 12px 20px;
+            font-size: 14px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: opacity 0.2s;
+            background-color: var(--accent); 
+            color: #1a1a1a;
+        }
+
+        .btn-play:active { opacity: 0.8; }
+
+        .footer {
+            margin-top: 15px;
+            font-size: 12px;
+            opacity: 0.7;
+        }
+
+        @media (max-width: 600px) and (orientation: portrait) {
+            .sequencer {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 15px;
+                transform: scale(0.95);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="top-right">
+        <button class="mode-btn" id="modeBtn">MODE CLAR</button>
+    </div>
+
+    <h1>CREA EL TEU RITME</h1>
+
+    <div class="sequencer" id="sequencer"></div>
+
+    <div class="controls-bottom">
+        <button class="btn-play" id="playBtn">ESCOLTA EL RITME</button>
+    </div>
+
+    <div class="footer">App creada per Miguel Castellá Viciano</div>
+
+    <script>
+        const sequencerEl = document.getElementById('sequencer');
+        const playBtn = document.getElementById('playBtn');
+        const modeBtn = document.getElementById('modeBtn');
+
+        let isPlaying = false;
+        let currentStep = 0;
+        let timerId = null;
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        for (let i = 0; i < 4; i++) {
+            const group = document.createElement('div');
+            group.className = 'beat-group g' + (i + 1);
+
+            const number = document.createElement('div');
+            number.className = 'group-number';
+            number.textContent = i + 1;
+
+            const select = document.createElement('select');
+            select.className = 'subdivision';
+            select.innerHTML = `
+                <option value="0">Silenci</option>
+                <option value="1">Negra</option>
+                <option value="2">2 Corxeres</option>
+                <option value="4">4 Semicorxeres</option>
+            `;
+
+            const stepsRow = document.createElement('div');
+            stepsRow.className = 'steps-row';
+
+            for (let j = 0; j < 4; j++) {
+                const step = document.createElement('div');
+                step.className = 'step';
+                stepsRow.appendChild(step);
+            }
+
+            const label = document.createElement('div');
+            label.className = 'label';
+            label.textContent = "SH";
+
+            group.appendChild(number);
+            group.appendChild(select);
+            group.appendChild(stepsRow);
+            group.appendChild(label);
+            sequencerEl.appendChild(group);
+        }
+
+        const allSteps = document.querySelectorAll('.step');
+        const allSelectors = document.querySelectorAll('.subdivision');
+        const allLabels = document.querySelectorAll('.label');
+
+        function playSound() {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            const clickOsc = audioCtx.createOscillator();
+            const clickGain = audioCtx.createGain();
+
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(120, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + 0.15);
+            gain.gain.setValueAtTime(1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+
+            clickOsc.type = "square";
+            clickOsc.frequency.setValueAtTime(1000, audioCtx.currentTime);
+            clickGain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            clickGain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.03);
+
+            osc.connect(gain);
+            clickOsc.connect(clickGain);
+            gain.connect(audioCtx.destination);
+            clickGain.connect(audioCtx.destination);
+
+            osc.start();
+            clickOsc.start();
+            osc.stop(audioCtx.currentTime + 0.2);
+            clickOsc.stop(audioCtx.currentTime + 0.05);
+        }
+
+        function applySubdivision() {
+            allSteps.forEach(s => s.classList.remove("active"));
+            allSelectors.forEach((sel, index) => {
+                const mode = parseInt(sel.value);
+                const base = index * 4;
+                if (mode === 0) allLabels[index].textContent = "SH";
+                if (mode === 1) { allLabels[index].textContent = "SOL"; allSteps[base].classList.add("active"); }
+                if (mode === 2) { 
+                    allLabels[index].textContent = "LLU-NA"; 
+                    allSteps[base].classList.add("active"); 
+                    allSteps[base + 2].classList.add("active"); 
+                }
+                if (mode === 4) {
+                    allLabels[index].textContent = "ES-TRE-LLE-TA";
+                    allSteps[base].classList.add("active");
+                    allSteps[base + 1].classList.add("active");
+                    allSteps[base + 2].classList.add("active");
+                    allSteps[base + 3].classList.add("active");
+                }
+            });
+        }
+
+        allSelectors.forEach(sel => sel.addEventListener("change", applySubdivision));
+
+        function playTicker() {
+            allSteps.forEach(s => s.classList.remove('playing'));
+            const stepToPlay = allSteps[currentStep];
+            stepToPlay.classList.add('playing');
+            if (stepToPlay.classList.contains('active')) playSound();
+            currentStep = (currentStep + 1) % 16;
+        }
+
+        playBtn.addEventListener('click', () => {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            isPlaying = !isPlaying;
+            if (isPlaying) {
+                playBtn.textContent = "PARAR";
+                timerId = setInterval(playTicker, 250);
+            } else {
+                playBtn.textContent = "ESCOLTA EL RITME";
+                clearInterval(timerId);
+                allSteps.forEach(s => s.classList.remove('playing'));
+                currentStep = 0;
+            }
+        });
+
+        modeBtn.addEventListener("click", () => {
+            document.body.classList.toggle("light-mode");
+            modeBtn.textContent = document.body.classList.contains("light-mode") ? "MODE FOSC" : "MODE CLAR";
+        });
+
+        // Funció interna per si es vol usar programàticament
+        function createMIDI() {
+            const header = [0x4d,0x54,0x68,0x64,0x00,0x00,0x00,0x06,0x00,0x00,0x00,0x01,0x00,0x60];
+            let track = [0x4d,0x54,0x72,0x6b, 0x00,0x00,0x00,0x00];
+            const events = [[0, 0xFF, 0x51, 0x03, 0x0F, 0x42, 0x40]];
+            const note = 48;
+
+            allSelectors.forEach((sel, index) => {
+                const mode = parseInt(sel.value);
+                const beatStart = index * 96;
+                if (mode === 1) { events.push([beatStart, 0x90, note, 100], [beatStart + 48, 0x80, note, 0]); }
+                if (mode === 2) { 
+                    events.push([beatStart, 0x90, note, 100], [beatStart + 24, 0x80, note, 0],
+                                [beatStart + 48, 0x90, note, 100], [beatStart + 72, 0x80, note, 0]);
+                }
+                if (mode === 4) {
+                    for (let i = 0; i < 4; i++) {
+                        const t = beatStart + i * 24;
+                        events.push([t, 0x90, note, 100], [t + 12, 0x80, note, 0]);
+                    }
+                }
+            });
+
+            events.sort((a,b)=>a[0]-b[0]);
+            let lastTime = 0;
+            const trackData = [];
+            function writeVarLen(value) {
+                let buffer = value & 0x7F;
+                while (value >>= 7) { buffer <<= 8; buffer |= ((value & 0x7F) | 0x80); }
+                while (true) { trackData.push(buffer & 0xFF); if (buffer & 0x80) buffer >>= 8; else break; }
+            }
+
+            events.forEach(ev => {
+                const delta = ev[0] - lastTime;
+                lastTime = ev[0];
+                writeVarLen(delta);
+                if (ev[1] === 0xFF) trackData.push(0xFF, ev[2], ev[3], ev[4], ev[5], ev[6]);
+                else trackData.push(ev[1], ev[2], ev[3]);
+            });
+
+            trackData.push(0x00, 0xFF, 0x2F, 0x00);
+            const size = trackData.length;
+            track[4] = (size >> 24) & 0xFF; track[5] = (size >> 16) & 0xFF;
+            track[6] = (size >> 8) & 0xFF; track[7] = size & 0xFF;
+
+            const midi = new Uint8Array([...header, ...track, ...trackData]);
+            const blob = new Blob([midi], { type: "audio/midi" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url; a.download = "ritme.mid"; a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        applySubdivision();
+    </script>
+</body>
+</html>
